@@ -16,6 +16,38 @@ from webdriver_manager.chrome import ChromeDriverManager
 # 示例數據
 records = []
 
+CASE_REASONS = list(dict.fromkeys([
+    '清償借款', '給付借款', '返還借款', '損害賠償', '遷讓房屋', '清償債務',
+    '分割共有物', '侵權行為損害賠償', '分割遺產', '損害賠償(交通)', '給付工程款',
+    '給付電信費', '返還不當得利', '給付工資', '侵權行為損害賠償(交通)',
+    '給付資遣費', '返還信用卡消費款', '返還消費借貸款', '請求分割共有物',
+    '請求損害賠償', '給付買賣價金', '給付貨款', '給付承攬報酬', '返還價金',
+    '請求給付資遣費', '請求遷讓房屋', '給付違約金', '給付退休金差額',
+    '撤銷遺產分割登記', '代位分割遺產', '代位請求分割遺產',
+    '請求侵權行為損害賠償', '給付簽帳卡消費款', '給付薪資', '請求給付薪資',
+    '給付報酬', '請求給付工資', '返還土地', '返還買賣價金', '請求清償借款',
+    '返還所有物', '返還投資款', '債務不履行損害賠償', '給付保險金', '給付租金',
+    '給付扣押款', '給付分期買賣價金', '請求分割遺產', '返還代墊款', '返還租賃物',
+    '返還房屋', '返還定金', '失業給付損害賠償', '遷讓土地', '給付薪資扣押款',
+    '給付服務費', '請求給付工程款', '給付委任報酬', '給付職業災害補償',
+    '給付代墊款', '請求給付職業災害補償', '給付服務報酬', '給付管理費',
+    '履行遺產分割協議', '返還股份', '返還牌照', '請求返還不當得利',
+    '拆除地上物返還土地', '返還借名登記土地', '返還不動產', '返還押租金',
+    '國家損害賠償', '請求職業災害損害賠償', '侵權配偶權損害賠償', '返還代墊借款',
+    '確認借款債權不存在', '遷讓房地', '給付差額價金', '給付應分擔款', '給付薪資債權',
+    '給付合夥清算財產', '給付薪資差額', '收取給付保險解約金', '給付代收款項',
+    '給付預告工資', '給付醫療費用', '給付電費', '給付必要費用', '給付醫療費',
+    '給付信用卡消費款', '給付加班費', '給付獎助學金', '給付票款', '給付土地尾款',
+    '給付工資獎金', '給付工資差額', '給付款項', '給付房地使用補償金',
+    '請求給付遲延利息', '請求給付扣押款', '變價分割共有物', '返還報酬',
+    '返還履約保證金', '返還工程款', '返還保管物', '返還派下全員證明書',
+    '請求返還買賣價金', '返還本票', '返還權狀', '返還稅籍登記', '返還墊付款',
+    '返還服務費', '返還金錢', '返還不動產所有權', '返還買賣價款', '返還承攬報酬',
+    '返還款項', '請求返還押租保證金', '請求返還土地', '請求返還價金', '返還租金及支票',
+    '返還投資金', '返還獎金', '返還房地', '返還保險費', '返還保管款', '返還就學貸款',
+    '返還墊款',
+]))
+
 
 # 移除非法字符的函数
 def remove_illegal_characters(value):
@@ -209,34 +241,10 @@ def extract_data(driver):
         print(f"提取資料時發生錯誤: {e}")
 
 
-# 將數據寫入Excel文件的函數
-def _write_to_excel_legacy(records):
-    wb = openpyxl.Workbook()
-    ws = wb.active
-
-    # 寫入表頭
-    ws.append(['裁判字號', '裁判日期', '裁判案由', '連結', '內文', '主文', '法官姓名'])  # 添加主文標題
-
-    # 寫入資料
-    for i, record in enumerate(records):
-        ws.append([
-            remove_illegal_characters(record['title']),
-            remove_illegal_characters(record['date']),
-            remove_illegal_characters(record['reason']),
-            remove_illegal_characters(record['link']),
-            remove_illegal_characters(record['content']),
-            remove_illegal_characters(record['judge_name']),
-            remove_illegal_characters(record['main_text']),
-        ])
-
-    # 儲存Excel檔案
-    wb.save('all.xlsx')
-
-# 將數據插入SQL數據庫的函數
 def write_to_excel(records):
     wb = openpyxl.Workbook()
     ws = wb.active
-    ws.append(['鋆摮?', '鋆?交?', '鋆獢', '???', '?扳?', '銝餅?', '瘜?憪?'])
+    ws.append(['裁判字號', '裁判日期', '裁判案由', '連結', '內文', '法官姓名', '主文'])
 
     for record in records:
         ws.append([
@@ -330,22 +338,13 @@ def insert_data_to_sql(records):
             db.close()
 
 
-# 插入數據到 SQL 資料庫
-if False:
-    pass
-    print("資料成功寫入 MySQL 資料庫")
-if False:
-    print(f"寫入 MySQL 資料庫時發生錯誤: {e}")
-
 service = Service(ChromeDriverManager().install())  # 替換為你的chromedriver路徑
 driver = webdriver.Chrome(service=service)
 driver.implicitly_wait(30)
 
-startYear = 113
-
-
-def conSearch(year):
-    for month in range(1, 4):
+def conSearch(year, case_reason):
+    # 使用者選定的年度，完整爬取 1 月至 12 月
+    for month in range(1, 13):
         driver.get('https://judgment.judicial.gov.tw/FJUD/default.aspx')
 
         # 更多條件查詢
@@ -358,7 +357,9 @@ def conSearch(year):
         driver.find_element(By.CSS_SELECTOR, 'button[type="reset"]').click()  # 重置搜尋條件
 
         # 設置搜索條件
-        driver.find_element(By.CSS_SELECTOR, 'input[value="V"]').click()  # 案件類別
+        # 該 input 會被頁面上的標籤遮住，改用 JavaScript 觸發點選
+        case_type = driver.find_element(By.CSS_SELECTOR, 'input[value="V"]')
+        driver.execute_script("arguments[0].click();", case_type)  # 案件類別
         # Page synchronization is handled by explicit waits below.
         driver.find_element(By.CSS_SELECTOR, 'input#dy1').send_keys(year)  # 裁判期間－起年
         driver.find_element(By.CSS_SELECTOR, 'input#dm1').send_keys(month)  # 裁判期間－起月
@@ -367,7 +368,7 @@ def conSearch(year):
         driver.find_element(By.CSS_SELECTOR, 'input#dm2').send_keys(month)  # 裁判期間－迄月
         driver.find_element(By.CSS_SELECTOR, 'input#dd2').send_keys('31')  # 裁判期間－迄日
         # Page synchronization is handled by explicit waits below.
-        driver.find_element(By.CSS_SELECTOR, 'input#jud_title').send_keys('返還墊款')
+        driver.find_element(By.CSS_SELECTOR, 'input#jud_title').send_keys(case_reason)
         # Page synchronization is handled by explicit waits below.
         driver.find_element(By.CSS_SELECTOR, 'input#jud_jmain').send_keys('判決')  # 裁判案由
         # Page synchronization is handled by explicit waits below.
@@ -375,7 +376,7 @@ def conSearch(year):
         # Page synchronization is handled by explicit waits below.
         driver.find_element(By.CSS_SELECTOR, 'input.btn.btn-success').click()  # 送出搜尋條件
 
-        print(f"目前搜尋月份 : {month}")
+        print(f"目前搜尋年度/月份/案由 : {year}/{month}/{case_reason}")
         # 等待一下
         # Page synchronization is handled by explicit waits below.
 
@@ -389,22 +390,47 @@ def conSearch(year):
         driver.switch_to.default_content()
 
 
-def conSearch_year():
-    # 爬取個年度資料
-    countYear = 0
-    for d in range(1):
-        year = startYear - d
-        countYear += 1
-        print(f"開始搜尋{year}年度")
-        conSearch(year)
-    print(f"所有年度搜尋完畢，共有{countYear}年的資料")
-
-
 # 開始爬取資料
-conSearch_year()
+def choose_case_reasons():
+    print("\n可選擇的裁判案由：")
+    for index, reason in enumerate(CASE_REASONS, start=1):
+        print(f"{index:03d}. {reason}")
+    print("輸入多個編號時請用逗號分隔，例如：1,3,10")
+    print("輸入 all 可選擇全部案由。")
 
-# 保存Excel工作簿並關閉瀏覽器
+    while True:
+        selected = input("請選擇裁判案由：").strip()
+        if selected.lower() == 'all':
+            return CASE_REASONS
+
+        try:
+            selected_indexes = [int(value.strip()) for value in selected.split(',')]
+        except ValueError:
+            selected_indexes = []
+
+        if selected_indexes and all(1 <= index <= len(CASE_REASONS) for index in selected_indexes):
+            return list(dict.fromkeys(CASE_REASONS[index - 1] for index in selected_indexes))
+
+        print(f"案由選擇錯誤，請輸入 1 至 {len(CASE_REASONS)} 的編號。")
+
+
+def conSearch_year_selected():
+    while True:
+        selected_year = input("請輸入要爬取的民國年度（例如 113）：").strip()
+        if selected_year.isdigit() and 1 <= int(selected_year) <= 999:
+            year = int(selected_year)
+            break
+        print("年度格式錯誤，請輸入 1 至 999 的民國年度。")
+
+    selected_reasons = choose_case_reasons()
+    print(f"開始爬取民國 {year} 年，範圍為 1 月至 12 月，共 {len(selected_reasons)} 個案由")
+    for case_reason in selected_reasons:
+        conSearch(year, case_reason)
+    print(f"民國 {year} 年爬取完成，共處理 {len(selected_reasons)} 個案由")
+
+
 try:
+    conSearch_year_selected()
     write_to_excel(records)
     insert_data_to_sql(records)
 finally:

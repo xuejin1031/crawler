@@ -1,73 +1,116 @@
-# 司法網站爬蟲 (公開資訊)
+# 司法院民事判決爬蟲
 
-## 功能介紹
+這個 Python 程式使用 Selenium 從[司法院裁判書查詢系統](https://judgment.judicial.gov.tw/)擷取公開的民事判決資料，並輸出到 `all.xlsx`，也可以批次寫入 MySQL。
 
-此Python程式是一個自動化爬蟲工具，用於從台灣司法院司法資料庫網站 (https://judgment.judicial.gov.tw/) 爬取公開的民事判決書資料。程式主要針對"返還墊款"相關的判決書進行搜索和提取，並將結果儲存至Excel檔案和MySQL資料庫。
+## 功能
 
-### 主要功能
+- 執行時選擇民國年度，例如 `113`。
+- 依月份爬取該年度 1 月至 12 月。
+- 從內建的裁判案由清單選擇一個或多個案由。
+- 支援輸入多個案由編號，例如 `1,3,10`。
+- 支援輸入 `all`，爬取全部案由。
+- 自動擷取裁判字號、日期、案由、連結、判決內文、主文與法官姓名。
+- 以裁判連結去重，避免翻頁或不同案由查詢時重複保存。
+- 輸出 Excel，並移除 Excel 不允許的控制字元。
+- 可選擇將資料批次寫入 MySQL。
 
-1. **自動化瀏覽器操作**：
-   - 使用Selenium WebDriver自動控制Chrome瀏覽器
-   - 模擬用戶行為進行搜索和頁面導航
+## 安裝依賴
 
-2. **條件化搜索**：
-   - 案件類別：民事 (V)
-   - 關鍵字搜索："返還墊款"
-   - 裁判案由："判決"
-   - 支援按年度和月份分批搜索
+```bash
+pip install selenium beautifulsoup4 pandas openpyxl mysqlclient webdriver-manager
+```
 
-3. **資料提取**：
-   - 裁判字號 (標題)
-   - 裁判日期
-   - 裁判案由
-   - 判決書連結
-   - 完整內文
-   - 主文 (判決主文)
-   - 法官姓名
+另外需要安裝 Google Chrome。程式會透過 `webdriver-manager` 取得 ChromeDriver；若系統權限阻擋自動管理 Driver，請改用本機可執行的 ChromeDriver 路徑。
 
-4. **資料清理**：
-   - 移除非法字符
-   - 清理重複內容
-   - 日期格式轉換 (民國年轉西元年)
+## 設定 MySQL
 
-5. **資料儲存**：
-   - 輸出Excel檔案 (`all.xlsx`)
-   - 插入MySQL資料庫
+程式不在原始碼中保存帳號、密碼或主機資訊，請在執行前設定環境變數。
 
-### 技術實現
+### PowerShell
 
-- **核心技術**：Selenium, BeautifulSoup, ChromeDriver
-- **資料處理**：pandas, openpyxl
-- **資料庫**：MySQLdb
-- **自動化**：webdriver-manager
+```powershell
+$env:CRAWLER_DB_HOST = "your-db-host"
+$env:CRAWLER_DB_PORT = "3306"
+$env:CRAWLER_DB_USER = "your-db-user"
+$env:CRAWLER_DB_PASSWORD = "your-db-password"
+$env:CRAWLER_DB_NAME = "your-database"
+python crawler.py
+```
 
-### 使用方法
+### Linux/macOS
 
-1. 安裝依賴項：
-   ```bash
-   pip install selenium beautifulsoup4 pandas openpyxl mysqlclient webdriver-manager
-   ```
+```bash
+export CRAWLER_DB_HOST="your-db-host"
+export CRAWLER_DB_PORT="3306"
+export CRAWLER_DB_USER="your-db-user"
+export CRAWLER_DB_PASSWORD="your-db-password"
+export CRAWLER_DB_NAME="your-database"
+python crawler.py
+```
 
-2. 配置資料庫連線：
-   - 在 `crawler.py` 中修改資料庫連線參數：
-     - host: 資料庫主機
-     - port: 連接埠
-     - user: 用戶名
-     - passwd: 密碼
-     - db: 資料庫名稱
+請勿將含有實際值的 `.env` 或資料庫密碼提交到 Git。`.gitignore` 已排除 `.env`、虛擬環境、`__pycache__` 與輸出的 `all.xlsx`。
 
-3. 運行程式：
-   ```bash
-   python crawler.py
-   ```
+## 執行流程
 
-### 注意事項
+執行：
 
-- 此程式僅用於爬取公開資訊，請遵守網站使用條款
-- 請勿過度頻繁訪問網站，以免造成伺服器負擔
-- 確保Chrome瀏覽器已安裝
-- 資料庫表結構需預先建立
+```bash
+python crawler.py
+```
 
-### 輸出檔案
+程式會先要求輸入年度：
 
-- `all.xlsx`：包含所有提取的判決書資料的Excel檔案
+```text
+請輸入要爬取的民國年度（例如 113）：113
+```
+
+接著顯示案由編號。可以輸入：
+
+```text
+請選擇裁判案由：1
+```
+
+也可以複選：
+
+```text
+請選擇裁判案由：1,3,10
+```
+
+輸入 `all` 會選取全部案由。每個選定案由都會搜尋該年度的 1 至 12 月，因此全部案由可能需要很長時間，也可能產生大量請求。
+
+## 搜尋條件
+
+- 案件類別：民事 (`V`)
+- `jud_title`：使用者選擇的裁判案由
+- `jud_jmain`：`判決`
+- 日期：所選民國年度的每個月份
+
+如果某個月份沒有符合條件的案件，程式會略過該月份，不代表整個爬蟲失敗。
+
+## 輸出欄位
+
+`all.xlsx` 會包含：
+
+1. 裁判字號
+2. 裁判日期
+3. 裁判案由
+4. 連結
+5. 內文
+6. 主文
+7. 法官姓名
+
+Excel 使用 `.xlsx` 格式，中文資料會以 Unicode 保存，不需要另外指定 CSV 編碼。
+
+## MySQL 注意事項
+
+- 目標資料表與欄位必須先建立。
+- 請先確認 `crawler.py` 內 SQL 的資料表名稱符合實際資料庫；範例中的資料表名稱是佔位文字。
+- `id` 會從資料表目前的最大值往後編號。
+- 執行前請確認資料庫環境變數已設定，否則資料庫寫入會失敗。
+
+## 注意事項
+
+- 本程式只處理公開資訊，請遵守網站使用條款及合理請求頻率。
+- 全年加上多個案由時，搜尋量會明顯增加。
+- 請確認 Chrome、ChromeDriver、Python 套件及網路連線正常。
+- 程式會在完成爬取後輸出 Excel，再嘗試寫入 MySQL。
