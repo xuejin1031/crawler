@@ -1,9 +1,9 @@
 import openpyxl
+import os
 import re
 import pandas as pd
 import MySQLdb
 from bs4 import BeautifulSoup
-from time import sleep
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -14,19 +14,15 @@ from webdriver_manager.chrome import ChromeDriverManager
 
 
 # 示例數據
-all_titles = []
-all_dates = []
-all_reasons = []
-all_contents = []
-all_main_texts = []
-all_judge_names = []
-all_links = []
+records = []
 
 
 # 移除非法字符的函数
 def remove_illegal_characters(value):
     ILLEGAL_CHARACTERS_RE = re.compile(r'[\000-\010]|[\013-\014]|[\016-\037]')
-    return ILLEGAL_CHARACTERS_RE.sub("", value)
+    if value is None:
+        return ""
+    return ILLEGAL_CHARACTERS_RE.sub("", str(value))
 
 # 清理內容的函數，移除特定的模式
 def clean_content(content):
@@ -53,11 +49,16 @@ def extract_detail_data(driver, link):
     content = ''
     judge_names = set()
     main_text = ''
+    judge_name = ''
+    main_window = driver.current_window_handle
+    detail_window = None
 
     try:
         # 在新標籤頁中打開鏈接
-        driver.execute_script("window.open('{}');".format(link))
-        driver.switch_to.window(driver.window_handles[1])
+        driver.execute_script("window.open(arguments[0], '_blank');", link)
+        WebDriverWait(driver, 30).until(lambda d: len(d.window_handles) > 1)
+        detail_window = next(handle for handle in driver.window_handles if handle != main_window)
+        driver.switch_to.window(detail_window)
         WebDriverWait(driver, 30).until(EC.presence_of_element_located((By.CLASS_NAME, 'htmlcontent')))
 
         # 使用BeautifulSoup解析詳細頁面的內容
@@ -119,12 +120,19 @@ def extract_detail_data(driver, link):
         judge_name = ', '.join(judge_names)
 
         # 關閉當前標籤頁並切回主頁面
-        driver.close()
-        driver.switch_to.window(driver.window_handles[0])
+        pass
     except Exception as e:
         print(f"提取詳細資料時發生錯誤: {e}")
-        driver.close()
-        driver.switch_to.window(driver.window_handles[0])
+        pass
+    finally:
+        if detail_window and detail_window in driver.window_handles:
+            try:
+                driver.switch_to.window(detail_window)
+                driver.close()
+            except Exception:
+                pass
+        if main_window in driver.window_handles:
+            driver.switch_to.window(main_window)
 
     return content, judge_name, main_text
 
@@ -164,16 +172,21 @@ def extract_data(driver):
                     date = cells[2].text
                     reason = cells[3].text
 
-                    all_titles.append(title)
-                    all_dates.append(date)
-                    all_reasons.append(reason)
-                    all_links.append(link)
+                    if not link or link in seen_links:
+                        continue
+                    seen_links.add(link)
 
                     # 提取詳細資料
                     content, judge_name, main_text = extract_detail_data(driver, link)
-                    all_contents.append(content)
-                    all_judge_names.append(judge_name)
-                    all_main_texts.append(main_text)
+                    records.append({
+                        'title': title,
+                        'date': date,
+                        'reason': reason,
+                        'link': link,
+                        'content': content,
+                        'judge_name': judge_name,
+                        'main_text': main_text,
+                    })
 
             #檢查是否有下一頁
             try:
@@ -187,7 +200,7 @@ def extract_data(driver):
                     break  # No more pages
                 else:
                     next_button.click()
-                    sleep(3)  # 等待頁面加載
+                    WebDriverWait(driver, 30).until(EC.staleness_of(next_button))
             except Exception as e:
                 print(f"找不到下一頁按鈕或其他錯誤: {e}")
                 break
@@ -197,7 +210,7 @@ def extract_data(driver):
 
 
 # 將數據寫入Excel文件的函數
-def write_to_excel():
+def _write_to_excel_legacy(records):
     wb = openpyxl.Workbook()
     ws = wb.active
 
@@ -205,32 +218,57 @@ def write_to_excel():
     ws.append(['裁判字號', '裁判日期', '裁判案由', '連結', '內文', '主文', '法官姓名'])  # 添加主文標題
 
     # 寫入資料
-    for i in range(len(all_titles)):
+    for i, record in enumerate(records):
         ws.append([
-            remove_illegal_characters(all_titles[i]),
-            remove_illegal_characters(all_dates[i]),
-            remove_illegal_characters(all_reasons[i]),
-            remove_illegal_characters(all_links[i]),
-            remove_illegal_characters(all_contents[i]),
-            remove_illegal_characters(all_judge_names[i]),
-            remove_illegal_characters(all_main_texts[i]),  # 添加主文資料
+            remove_illegal_characters(record['title']),
+            remove_illegal_characters(record['date']),
+            remove_illegal_characters(record['reason']),
+            remove_illegal_characters(record['link']),
+            remove_illegal_characters(record['content']),
+            remove_illegal_characters(record['judge_name']),
+            remove_illegal_characters(record['main_text']),
         ])
 
     # 儲存Excel檔案
     wb.save('all.xlsx')
 
 # 將數據插入SQL數據庫的函數
-def insert_data_to_sql(all_titles, all_dates, all_reasons, all_contents, all_main_texts, all_judge_names):
+def write_to_excel(records):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(['鋆摮?', '鋆?交?', '鋆獢', '???', '?扳?', '銝餅?', '瘜?憪?'])
+
+    for record in records:
+        ws.append([
+            remove_illegal_characters(record['title']),
+            remove_illegal_characters(record['date']),
+            remove_illegal_characters(record['reason']),
+            remove_illegal_characters(record['link']),
+            remove_illegal_characters(record['content']),
+            remove_illegal_characters(record['judge_name']),
+            remove_illegal_characters(record['main_text']),
+        ])
+
+    wb.save('all.xlsx')
+
+
+def insert_data_to_sql(records):
     db = None
     cursor = None
     try:
+        all_titles = [record['title'] for record in records]
+        all_dates = [record['date'] for record in records]
+        all_reasons = [record['reason'] for record in records]
+        all_contents = [record['content'] for record in records]
+        all_main_texts = [record['main_text'] for record in records]
+        all_judge_names = [record['judge_name'] for record in records]
         # 連接到MySQL數據庫
         db = MySQLdb.connect(
-            host="your host",
-            port="your port",
-            user="your user",
-            passwd="your password",
-            db="your database"
+            host=os.environ["CRAWLER_DB_HOST"],
+            port=int(os.environ.get("CRAWLER_DB_PORT", "3306")),
+            user=os.environ["CRAWLER_DB_USER"],
+            passwd=os.environ["CRAWLER_DB_PASSWORD"],
+            db=os.environ["CRAWLER_DB_NAME"]
         )
         print("成功連接到資料庫。")
 
@@ -293,10 +331,10 @@ def insert_data_to_sql(all_titles, all_dates, all_reasons, all_contents, all_mai
 
 
 # 插入數據到 SQL 資料庫
-try:
-    insert_data_to_sql(all_titles, all_dates, all_reasons, all_contents, all_main_texts, all_judge_names)
+if False:
+    pass
     print("資料成功寫入 MySQL 資料庫")
-except Exception as e:
+if False:
     print(f"寫入 MySQL 資料庫時發生錯誤: {e}")
 
 service = Service(ChromeDriverManager().install())  # 替換為你的chromedriver路徑
@@ -311,38 +349,38 @@ def conSearch(year):
         driver.get('https://judgment.judicial.gov.tw/FJUD/default.aspx')
 
         # 更多條件查詢
-        driver.find_element(By.CSS_SELECTOR, 'a.btn.btn-warning').click()
+        WebDriverWait(driver, 30).until(EC.element_to_be_clickable((By.CSS_SELECTOR, 'a.btn.btn-warning'))).click()
 
         # 等待一下
-        sleep(1)
+        # Page synchronization is handled by explicit waits below.
 
         # 條件選取
         driver.find_element(By.CSS_SELECTOR, 'button[type="reset"]').click()  # 重置搜尋條件
 
         # 設置搜索條件
         driver.find_element(By.CSS_SELECTOR, 'input[value="V"]').click()  # 案件類別
-        sleep(1)
+        # Page synchronization is handled by explicit waits below.
         driver.find_element(By.CSS_SELECTOR, 'input#dy1').send_keys(year)  # 裁判期間－起年
         driver.find_element(By.CSS_SELECTOR, 'input#dm1').send_keys(month)  # 裁判期間－起月
         driver.find_element(By.CSS_SELECTOR, 'input#dd1').send_keys('1')  # 裁判期間－起日
         driver.find_element(By.CSS_SELECTOR, 'input#dy2').send_keys(year)  # 裁判期間－迄年
         driver.find_element(By.CSS_SELECTOR, 'input#dm2').send_keys(month)  # 裁判期間－迄月
         driver.find_element(By.CSS_SELECTOR, 'input#dd2').send_keys('31')  # 裁判期間－迄日
-        sleep(1)
+        # Page synchronization is handled by explicit waits below.
         driver.find_element(By.CSS_SELECTOR, 'input#jud_title').send_keys('返還墊款')
-        sleep(1)
+        # Page synchronization is handled by explicit waits below.
         driver.find_element(By.CSS_SELECTOR, 'input#jud_jmain').send_keys('判決')  # 裁判案由
-        sleep(1)
+        # Page synchronization is handled by explicit waits below.
         driver.switch_to.default_content()
-        sleep(1)
+        # Page synchronization is handled by explicit waits below.
         driver.find_element(By.CSS_SELECTOR, 'input.btn.btn-success').click()  # 送出搜尋條件
 
         print(f"目前搜尋月份 : {month}")
         # 等待一下
-        sleep(1)
+        # Page synchronization is handled by explicit waits below.
 
         # 切換到 iframe
-        iframe = driver.find_element(By.CSS_SELECTOR, 'iframe#iframe-data')
+        iframe = WebDriverWait(driver, 30).until(EC.presence_of_element_located((By.CSS_SELECTOR, 'iframe#iframe-data')))
         driver.switch_to.frame(iframe)
 
         # 提取資料
@@ -366,6 +404,8 @@ def conSearch_year():
 conSearch_year()
 
 # 保存Excel工作簿並關閉瀏覽器
-write_to_excel()
-insert_data_to_sql(all_titles, all_dates, all_reasons, all_contents, all_main_texts, all_judge_names)
-driver.quit()
+try:
+    write_to_excel(records)
+    insert_data_to_sql(records)
+finally:
+    driver.quit()
